@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SLO Burn Rate Calculator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .card { background: #1e293b; border-radius: 12px; padding: 2.5rem; width: 100%; max-width: 440px; box-shadow: 0 4px 24px rgba(0,0,0,.4); }
+  h1 { font-size: 1.25rem; font-weight: 600; margin-bottom: 1.5rem; color: #f8fafc; }
+  label { display: block; font-size: .8rem; font-weight: 500; color: #94a3b8; margin-bottom: .35rem; text-transform: uppercase; letter-spacing: .04em; }
+  input { width: 100%; padding: .6rem .75rem; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #f8fafc; font-size: 1rem; outline: none; transition: border-color .15s; }
+  input:focus { border-color: #3b82f6; }
+  .field { margin-bottom: 1.25rem; }
+  .hint { font-size: .7rem; color: #64748b; margin-top: .2rem; }
+  .results { border-top: 1px solid #334155; padding-top: 1.25rem; margin-top: .5rem; }
+  .result-row { display: flex; justify-content: space-between; align-items: baseline; padding: .5rem 0; }
+  .result-label { font-size: .8rem; color: #94a3b8; }
+  .result-value { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .burn-rate { color: #38bdf8; }
+  .exhaustion { color: #f59e0b; }
+  .exhaustion-days { color: #a78bfa; }
+  .empty { color: #475569; font-style: italic; font-weight: 400; font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>SLO Burn Rate Calculator</h1>
+  <div class="field">
+    <label for="budget">Budget Consumption (%)</label>
+    <input type="text" id="budget" inputmode="decimal" placeholder="e.g. 2.5">
+    <div class="hint">Percentage of error budget consumed during the interval</div>
+  </div>
+  <div class="field">
+    <label for="interval">Monitoring Interval (hh:mm)</label>
+    <input type="text" id="interval" placeholder="e.g. 01:00">
+    <div class="hint">Observation window length</div>
+  </div>
+  <div class="field">
+    <label for="window">SLO Window (days)</label>
+    <input type="text" id="window" inputmode="decimal" placeholder="30" value="30">
+    <div class="hint">Total SLO compliance period in days</div>
+  </div>
+  <div class="results">
+    <div class="result-row">
+      <span class="result-label">Burn Rate</span>
+      <span class="result-value burn-rate" id="out-burn">—</span>
+    </div>
+    <div class="result-row">
+      <span class="result-label">Time to Exhaustion</span>
+      <span class="result-value exhaustion" id="out-exhaust-hm">—</span>
+    </div>
+    <div class="result-row">
+      <span class="result-label">Time to Exhaustion (days)</span>
+      <span class="result-value exhaustion-days" id="out-exhaust-d">—</span>
+    </div>
+  </div>
+</div>
+<script>
+const budgetEl   = document.getElementById('budget');
+const intervalEl = document.getElementById('interval');
+const windowEl   = document.getElementById('window');
+const outBurn    = document.getElementById('out-burn');
+const outHM      = document.getElementById('out-exhaust-hm');
+const outDays    = document.getElementById('out-exhaust-d');
+
+function parseInterval(str) {
+  const m = str.trim().match(/^(\d+):(\d{1,2})$/);
+  if (!m) return NaN;
+  return parseInt(m[1], 10) + parseInt(m[2], 10) / 60;
+}
+
+function formatHM(hours) {
+  const h = Math.floor(hours);
+  const m = Math.round((hours - h) * 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function calculate() {
+  const pct = parseFloat(budgetEl.value);
+  const intervalHours = parseInterval(intervalEl.value);
+  const windowDays = parseFloat(windowEl.value) || 30;
+  const sloWindowHours = windowDays * 24;
+
+  if (isNaN(pct) || isNaN(intervalHours) || intervalHours <= 0 || pct < 0) {
+    outBurn.textContent = '—';
+    outHM.textContent   = '—';
+    outDays.textContent  = '—';
+    return;
+  }
+
+  const burnRate = (pct / 100) / (intervalHours / sloWindowHours);
+  const exhaustionHours = sloWindowHours / burnRate;
+  const exhaustionDays = exhaustionHours / 24;
+
+  outBurn.textContent = burnRate % 1 === 0 ? burnRate.toString() : burnRate.toFixed(4);
+  outHM.textContent   = formatHM(exhaustionHours);
+  outDays.textContent  = `${exhaustionDays.toFixed(2)} d`;
+
+  updateHash();
+}
+
+function updateHash() {
+  const params = new URLSearchParams();
+  if (budgetEl.value)   params.set('b', budgetEl.value);
+  if (intervalEl.value) params.set('i', intervalEl.value);
+  if (windowEl.value && windowEl.value !== '30') params.set('w', windowEl.value);
+  history.replaceState(null, '', '#' + params.toString());
+}
+
+function loadHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has('b')) budgetEl.value   = params.get('b');
+  if (params.has('i')) intervalEl.value = params.get('i');
+  if (params.has('w')) windowEl.value   = params.get('w');
+  calculate();
+}
+
+budgetEl.addEventListener('input', calculate);
+intervalEl.addEventListener('input', calculate);
+windowEl.addEventListener('input', calculate);
+window.addEventListener('hashchange', loadHash);
+loadHash();
+</script>
+</body>
+</html>
